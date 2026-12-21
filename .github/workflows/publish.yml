@@ -16,3 +16,4 @@ jobs:
           python3 -m unittest -v test_bundle.py
           node --check templates/boot.js
           node --check templates/sw.js
+          node --test test_boot.cjs
