@@ -15,6 +15,13 @@ and narrowly scoped service worker deployed on the live endpoint. The installer
 accepts only the exact bundled archive, not arbitrary scripts from other sites.
 The normal Xylora site and its root service worker are not replaced.
 
+Completed installations are reused on subsequent visits without decoding or
+rewriting the archive. First installation writes up to eight files concurrently
+and displays progress. An unresponsive installer frame is retried up to three
+times; a visible retry button is provided if startup still fails.
+The first download still includes the entire embedded archive, so its transfer
+time depends on the connection speed.
+
 Rebuild with Python 3:
 
 ```sh

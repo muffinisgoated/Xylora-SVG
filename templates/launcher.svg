@@ -11,45 +11,83 @@
           #status { position:fixed; inset:0; z-index:2; display:grid; place-content:center; padding:24px; background:#080d0b; text-align:center }
           #status[hidden] { display:none }
           a { color:#8fd4b0 }
+          button { padding:10px 20px; margin:12px auto; color:#e4efe9; background:#264332; border:1px solid #8fd4b0; border-radius:8px; cursor:pointer }
           #spinner { width:32px; height:32px; margin:0 auto 20px; border:3px solid #264332; border-top-color:#8fd4b0; border-radius:50%; animation:spin .8s linear infinite }
           @keyframes spin { to { transform:rotate(360deg) } }
           @media (prefers-reduced-motion:reduce) { #spinner { animation:none } }
         </style>
       </head>
       <body>
-        <iframe id="site" src="@@ENDPOINT@@@@PREFIX@@boot.html" title="Xylora"
-          allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write; microphone; camera; gamepad"
-          allowfullscreen="allowfullscreen" referrerpolicy="no-referrer"></iframe>
         <section id="status" role="status" aria-live="polite">
           <div id="spinner"></div>
           <h1>Xylora</h1>
           <p id="message">Loading @@COUNT@@ embedded web-code files…</p>
+          <button id="retry" type="button" hidden="hidden">Try again</button>
           <p>This file uses Xylora's live APIs and media endpoints.</p>
           <p><a href="@@ENDPOINT@@/" target="_blank" rel="noopener noreferrer">Open the live site</a></p>
         </section>
         <script id="bundle" type="application/octet-stream">@@ARCHIVE@@</script>
         <script><![CDATA[
           (() => {
-            const frame = document.getElementById('site');
             const status = document.getElementById('status');
             const message = document.getElementById('message');
+            const retry = document.getElementById('retry');
+            const spinner = document.getElementById('spinner');
+            let frame;
             let delivered = false;
-            const timeout = setTimeout(() => fail('The endpoint did not finish loading. Check your connection or open the live site.'), 60000);
+            let connected = false;
+            let timeout;
+            let attempts = 0;
+            function watch() {
+              clearTimeout(timeout);
+              timeout = setTimeout(() => {
+                if (!connected && attempts < 3) {
+                  console.warn('Xylora installer did not respond; retrying the frame.');
+                  start();
+                } else {
+                  fail('Loading stalled. Try again, or open the live site below.');
+                }
+              }, connected ? 30000 : 8000);
+            }
             function fail(text) {
               clearTimeout(timeout);
               status.hidden = false;
-              document.getElementById('spinner').hidden = true;
+              spinner.hidden = true;
+              retry.hidden = false;
               message.textContent = text;
+            }
+            function start() {
+              frame?.remove();
+              delivered = false;
+              connected = false;
+              attempts++;
+              status.hidden = false;
+              spinner.hidden = false;
+              retry.hidden = true;
+              message.textContent = attempts > 1 ? 'Reconnecting to Xylora (' + attempts + '/3)...' : 'Opening Xylora...';
+              frame = document.createElementNS('http://www.w3.org/1999/xhtml', 'iframe');
+              frame.id = 'site';
+              frame.title = 'Xylora';
+              frame.setAttribute('allow', 'autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write; microphone; camera; gamepad');
+              frame.setAttribute('allowfullscreen', '');
+              frame.setAttribute('referrerpolicy', 'no-referrer');
+              frame.addEventListener('error', () => fail('Could not reach Xylora. Try again below.'));
+              frame.src = '@@ENDPOINT@@@@PREFIX@@boot.html';
+              status.parentNode.appendChild(frame);
+              watch();
             }
             addEventListener('message', event => {
               if (event.source !== frame.contentWindow || event.origin !== '@@ENDPOINT@@') return;
               if (event.data?.type === 'xylora-svg:request' && !delivered) {
+                connected = true;
                 delivered = true;
                 try {
                   const binary = atob(document.getElementById('bundle').textContent.trim());
-                  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+                  const bytes = new Uint8Array(binary.length);
+                  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
                   frame.contentWindow.postMessage({ type: 'xylora-svg:bundle', bytes: bytes.buffer }, '@@ENDPOINT@@', [bytes.buffer]);
                   message.textContent = 'Installing embedded Xylora files…';
+                  watch();
                 } catch (error) {
                   console.error('Xylora SVG bundle failed:', error);
                   fail('The embedded bundle could not be read. Download a fresh copy.');
@@ -57,11 +95,16 @@
               } else if (event.data?.type === 'xylora:export-ready') {
                 clearTimeout(timeout);
                 status.hidden = true;
+              } else if (event.data?.type === 'xylora-svg:progress') {
+                connected = true;
+                message.textContent = event.data.message;
+                watch();
               } else if (event.data?.type === 'xylora-svg:error' || event.data?.type === 'xylora:export-error') {
                 fail(event.data.message || 'This browser could not load the embedded site.');
               }
             });
-            frame.addEventListener('error', () => fail('Could not reach the live Xylora endpoint.'));
+            retry.addEventListener('click', () => { attempts = 0; start(); });
+            start();
           })();
         ]]></script>
       </body>

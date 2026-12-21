@@ -1,10 +1,10 @@
 {
   "endpoint": "https://xylora.org",
-  "scope": "/svg-c4ef5adf2afc/",
-  "sha256": "7069bc593104ba827eb09f26b98b23e5e16a76b931910a360880a9ef59c5f7b4",
+  "scope": "/svg-37b05d01f530/",
+  "sha256": "3e3fd341f01fc463f0d2d4538da54ccf62963e19d55d17b4516e906041c9912d",
   "files": 225,
-  "archiveBytes": 13756869,
-  "svgBytes": 18346518,
+  "archiveBytes": 13756875,
+  "svgBytes": 18348369,
   "paths": [
     "/ai.html",
     "/apps.html",

@@ -3,8 +3,13 @@
   const prefix = '@@PREFIX@@';
   const digest = '@@DIGEST@@';
   const cacheName = 'xylora-svg-' + digest;
+  const completedPath = prefix + '__installed__';
   let installing = false;
   let requestTimer;
+  function progress(message) {
+    document.getElementById('status').textContent = message;
+    parent.postMessage({ type: 'xylora-svg:progress', message }, '*');
+  }
   function fail(error) {
     console.error('Xylora SVG installation failed:', error);
     const message = 'Could not install Xylora: ' + error.message;
@@ -21,32 +26,54 @@
     const bundle = JSON.parse(await new Response(stream).text());
     if (!bundle.files?.['/index.html']) throw new Error('Bundle is missing the entry page.');
     const cache = await caches.open(cacheName);
-    for (const [path, file] of Object.entries(bundle.files)) {
+    const files = Object.entries(bundle.files);
+    for (const [path] of files) {
       if (!path.startsWith('/') || path.includes('..') || path.includes('?') || path.includes('#')) {
         throw new Error('Invalid bundled file path.');
       }
-      const parts = file.chunks.map(key => Uint8Array.from(atob(bundle.chunks[key]), char => char.charCodeAt(0)));
-      const body = new Uint8Array(parts.reduce((size, part) => size + part.length, 0));
-      let offset = 0;
-      for (const part of parts) {
-        body.set(part, offset);
-        offset += part.length;
-      }
-      await cache.put(prefix + path.slice(1), new Response(body, {
-        headers: { 'Content-Type': file.type, 'X-Xylora-SVG': digest }
-      }));
     }
-    await navigator.serviceWorker.register(prefix + 'sw.js', { scope: prefix });
-    const registration = await navigator.serviceWorker.getRegistration(prefix);
-    if (!registration?.active) {
+    const decoded = new Map();
+    let next = 0;
+    let completed = 0;
+    async function writeFiles() {
+      while (next < files.length) {
+        const [path, file] = files[next++];
+        const parts = file.chunks.map(key => {
+          if (!decoded.has(key)) {
+            const binary = atob(bundle.chunks[key]);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            decoded.set(key, bytes);
+          }
+          return decoded.get(key);
+        });
+        await cache.put(prefix + path.slice(1), new Response(new Blob(parts), {
+          headers: { 'Content-Type': file.type, 'X-Xylora-SVG': digest }
+        }));
+        completed++;
+        if (completed % 8 === 0 || completed === files.length) {
+          progress('Installing Xylora: ' + completed + '/' + files.length + ' files');
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(8, files.length) }, writeFiles));
+    await cache.put(completedPath, new Response(digest));
+    await launch();
+  }
+  async function launch() {
+    progress('Opening Xylora...');
+    const registration = await navigator.serviceWorker.register(prefix + 'sw.js', { scope: prefix });
+    if (registration.active?.state !== 'activated') {
       await new Promise((resolve, reject) => {
-        const worker = registration?.installing || registration?.waiting;
+        const worker = registration.installing || registration.waiting || registration.active;
         if (!worker) return reject(new Error('Service worker did not install.'));
         const timer = setTimeout(() => reject(new Error('Service worker activation timed out.')), 20000);
-        worker.addEventListener('statechange', () => {
+        function check() {
           if (worker.state === 'activated') { clearTimeout(timer); resolve(); }
           else if (worker.state === 'redundant') { clearTimeout(timer); reject(new Error('Service worker became redundant.')); }
-        });
+        }
+        worker.addEventListener('statechange', check);
+        check();
       });
     }
     location.replace(prefix + 'index.html?embed=1&svg=1');
@@ -57,9 +84,19 @@
     clearInterval(requestTimer);
     install(event.data.bytes).catch(fail);
   });
-  if (!isSecureContext || !navigator.serviceWorker || !globalThis.DecompressionStream) {
-    fail(new Error('This browser needs HTTPS, service workers and gzip decompression support.'));
-  } else {
+  async function start() {
+    if (!isSecureContext || !navigator.serviceWorker || !globalThis.DecompressionStream) {
+      throw new Error('This browser needs HTTPS, service workers and gzip decompression support.');
+    }
+    const cache = await caches.open(cacheName);
+    const [completed, entry] = await Promise.all([
+      cache.match(completedPath), cache.match(prefix + 'index.html')
+    ]);
+    if (completed && await completed.text() === digest && entry?.headers.get('X-Xylora-SVG') === digest) {
+      await launch();
+      return;
+    }
+    progress('Preparing the embedded Xylora files...');
     let attempts = 0;
     function request() {
       parent.postMessage({ type: 'xylora-svg:request' }, '*');
@@ -71,4 +108,5 @@
     requestTimer = setInterval(request, 500);
     request();
   }
+  start().catch(fail);
 })();
