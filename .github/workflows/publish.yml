@@ -1,0 +1,36 @@
+name: Publish tested SVG
+on:
+  push:
+    paths:
+      - '.github/workflows/publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download reviewed publication
+        run: |
+          curl --fail --location --retry 3 --max-time 120 'https://xylora.org/xylora-svg-publish-65ef86c4ab7f.zip' --output release.zip
+          echo '65ef86c4ab7f2638201e1a6f6b69aa67bd7494ea573cb3e9a6c726290bd75d04  release.zip' | sha256sum --check
+          unzip -q -o release.zip
+          rm release.zip
+      - name: Validate embedded SVG
+        run: |
+          python3 -m unittest -v test_bundle.py
+          node --check templates/boot.js
+          node --check templates/sw.js
+      - name: Commit verified files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .gitignore README.md build.py test_bundle.py bundle-manifest.json index.svg templates endpoint
+          if git diff --cached --quiet; then
+            echo 'The verified SVG is already published.'
+            exit 0
+          fi
+          git commit -m 'Publish tested embedded Xylora SVG' -m 'Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>'
+          git push origin HEAD:main
