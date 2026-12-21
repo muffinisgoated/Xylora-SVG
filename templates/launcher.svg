@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <title>Xylora</title>
+  <foreignObject width="100%" height="100%">
+    <html xmlns="http://www.w3.org/1999/xhtml">
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="referrer" content="no-referrer" />
+        <style>
+          html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#080d0b; color:#e4efe9; font:16px system-ui,sans-serif }
+          iframe { position:fixed; inset:0; width:100%; height:100%; border:0 }
+          #status { position:fixed; inset:0; z-index:2; display:grid; place-content:center; padding:24px; background:#080d0b; text-align:center }
+          #status[hidden] { display:none }
+          a { color:#8fd4b0 }
+          #spinner { width:32px; height:32px; margin:0 auto 20px; border:3px solid #264332; border-top-color:#8fd4b0; border-radius:50%; animation:spin .8s linear infinite }
+          @keyframes spin { to { transform:rotate(360deg) } }
+          @media (prefers-reduced-motion:reduce) { #spinner { animation:none } }
+        </style>
+      </head>
+      <body>
+        <iframe id="site" src="@@ENDPOINT@@@@PREFIX@@boot.html" title="Xylora"
+          allow="autoplay; fullscreen; picture-in-picture; clipboard-read; clipboard-write; microphone; camera; gamepad"
+          allowfullscreen="allowfullscreen" referrerpolicy="no-referrer"></iframe>
+        <section id="status" role="status" aria-live="polite">
+          <div id="spinner"></div>
+          <h1>Xylora</h1>
+          <p id="message">Loading @@COUNT@@ embedded web-code files…</p>
+          <p>This file uses Xylora's live APIs and media endpoints.</p>
+          <p><a href="@@ENDPOINT@@/" target="_blank" rel="noopener noreferrer">Open the live site</a></p>
+        </section>
+        <script id="bundle" type="application/octet-stream">@@ARCHIVE@@</script>
+        <script><![CDATA[
+          (() => {
+            const frame = document.getElementById('site');
+            const status = document.getElementById('status');
+            const message = document.getElementById('message');
+            let delivered = false;
+            const timeout = setTimeout(() => fail('The endpoint did not finish loading. Check your connection or open the live site.'), 60000);
+            function fail(text) {
+              clearTimeout(timeout);
+              status.hidden = false;
+              document.getElementById('spinner').hidden = true;
+              message.textContent = text;
+            }
+            addEventListener('message', event => {
+              if (event.source !== frame.contentWindow || event.origin !== '@@ENDPOINT@@') return;
+              if (event.data?.type === 'xylora-svg:request' && !delivered) {
+                delivered = true;
+                try {
+                  const binary = atob(document.getElementById('bundle').textContent.trim());
+                  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+                  frame.contentWindow.postMessage({ type: 'xylora-svg:bundle', bytes: bytes.buffer }, '@@ENDPOINT@@', [bytes.buffer]);
+                  message.textContent = 'Installing embedded Xylora files…';
+                } catch (error) {
+                  console.error('Xylora SVG bundle failed:', error);
+                  fail('The embedded bundle could not be read. Download a fresh copy.');
+                }
+              } else if (event.data?.type === 'xylora:export-ready') {
+                clearTimeout(timeout);
+                status.hidden = true;
+              } else if (event.data?.type === 'xylora-svg:error' || event.data?.type === 'xylora:export-error') {
+                fail(event.data.message || 'This browser could not load the embedded site.');
+              }
+            });
+            frame.addEventListener('error', () => fail('Could not reach the live Xylora endpoint.'));
+          })();
+        ]]></script>
+      </body>
+    </html>
+  </foreignObject>
+</svg>
