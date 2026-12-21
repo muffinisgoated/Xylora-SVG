@@ -1,0 +1,39 @@
+name: Fix SVG frame painting
+on:
+  push:
+    paths:
+      - .github/workflows/fix-svg-layout.yml
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the tested SVG layout correction
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          old = '          iframe { position:fixed; inset:0; width:100%; height:100%; border:0 }'
+          new = '          foreignObject { overflow:visible }\n          iframe { position:absolute; inset:0; z-index:1; width:100%; height:100%; border:0 }'
+          for name in ('index.svg', 'templates/launcher.svg'):
+              path = Path(name)
+              text = path.read_text()
+              assert text.count(old) == 1, name
+              path.write_text(text.replace(old, new))
+          path = Path('bundle-manifest.json')
+          manifest = json.loads(path.read_text())
+          manifest['svgBytes'] = Path('index.svg').stat().st_size
+          path.write_text(json.dumps(manifest, indent=2) + '\n')
+          PY
+          python3 -m unittest -v test_bundle.py
+          node --test test_boot.cjs
+      - name: Publish corrected application files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.svg templates/launcher.svg bundle-manifest.json
+          git commit -m "Paint the SVG application frame above its background" -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          git push
